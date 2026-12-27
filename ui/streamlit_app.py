@@ -103,6 +103,30 @@ if document_id:
             except (httpx.HTTPError, ValueError):
                 st.error("Could not connect to the API.")
 
+    if st.button("Index document in vector store"):
+        with st.spinner("Generating embeddings and indexing document..."):
+            try:
+                payload = {
+                    "document_id": document_id,
+                    "collection": "enterprise_files",
+                }
+                if selected_sheet:
+                    payload["sheet"] = selected_sheet
+                response = httpx.post(
+                    f"{API_URL}/documents/index",
+                    json=payload,
+                    timeout=60,
+                )
+                if response.status_code >= 400:
+                    st.error(response.json().get("detail", "Indexing failed."))
+                else:
+                    st.success(
+                        f"Indexed {response.json()['chunk_count']} chunks "
+                        "in enterprise_files."
+                    )
+            except (httpx.HTTPError, ValueError):
+                st.error("Could not connect to the API.")
+
     question = st.text_input("Ask a question", max_chars=200)
     if st.button("Submit question"):
         if not question.strip():

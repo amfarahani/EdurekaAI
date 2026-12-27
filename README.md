@@ -44,6 +44,18 @@ character offsets, document/sheet metadata, source metadata, and chunk statistic
 
 Excel documents require a sheet name. The Streamlit UI also provides a chunk preview and statistics.
 
+## Task 5: vector knowledge store
+
+The Task 5 vector store uses persistent Chroma storage at `data/vector_store/` and the
+`text-embedding-3-small` OpenAI embedding model.
+
+- `POST /documents/index` indexes a document's extracted chunks.
+- `GET /vectors/documents` lists indexed documents.
+- `DELETE /vectors/documents/{document_id}` removes a document's vectors.
+
+Set `LLM_API_KEY` locally for live indexing. Tests use a fake vector store and do not require credentials.
+The default collection is `enterprise_files`.
+
 ## Prerequisites
 
 - Python 3.11 or newer.

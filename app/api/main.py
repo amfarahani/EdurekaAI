@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from app.config import PROJECT_ROOT, settings
 from app.chunking import CHUNK_OVERLAP, CHUNK_SIZE, create_chunks
 from app.ingestion import csv_text, delimited_text, excel_sheets, excel_text, pdf_text
+from app.vector_store import OpenAIEmbeddingProvider, VectorStore
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 SUPPORTED_FORMATS = {"pdf", "txt", "csv", "xls", "xlsx"}
@@ -47,6 +48,12 @@ class ExtractRequest(BaseModel):
 class ChunkRequest(BaseModel):
     document_id: str = Field(min_length=1)
     sheet: str | None = None
+
+
+class IndexRequest(BaseModel):
+    document_id: str = Field(min_length=1)
+    sheet: str | None = None
+    collection: str = "enterprise_files"
 
 
 @app.exception_handler(RequestValidationError)
@@ -251,6 +258,49 @@ def chunk_document(request: ChunkRequest) -> dict[str, object]:
         "max_chunk_characters": max(lengths, default=0),
         "chunks": enriched_chunks,
     }
+
+
+def _vector_store(collection: str = "enterprise_files", require_embeddings: bool = False) -> VectorStore:
+    if not settings.llm_api_key:
+        if require_embeddings:
+            raise HTTPException(status_code=503, detail="LLM_API_KEY is required for OpenAI embeddings.")
+        return VectorStore(settings.vector_store_path, None, collection)
+    try:
+        provider = OpenAIEmbeddingProvider(settings.llm_api_key, settings.embedding_model)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return VectorStore(settings.vector_store_path, provider, collection)
+
+
+@app.post("/documents/index")
+def index_document(request: IndexRequest) -> dict[str, object]:
+    chunked = chunk_document(ChunkRequest(document_id=request.document_id, sheet=request.sheet))
+    document = documents[request.document_id]
+    store = _vector_store(request.collection, require_embeddings=True)
+    indexed = store.index(
+        request.document_id,
+        str(document["filename"]),
+        chunked["chunks"],
+    )
+    return {
+        "status": "indexed",
+        "document_id": request.document_id,
+        "collection": request.collection,
+        "chunk_count": indexed,
+    }
+
+
+@app.get("/vectors/documents")
+def indexed_documents(collection: str = "enterprise_files") -> dict[str, object]:
+    store = _vector_store(collection)
+    return {"collection": collection, "documents": store.documents()}
+
+
+@app.delete("/vectors/documents/{document_id}")
+def delete_indexed_document(document_id: str, collection: str = "enterprise_files") -> dict[str, object]:
+    store = _vector_store(collection)
+    deleted = store.delete_document(document_id)
+    return {"status": "deleted", "document_id": document_id, "collection": collection, "chunk_count": deleted}
 
 @app.post("/query", response_model=QueryResponse)
 def query_document(request: QueryRequest) -> QueryResponse:

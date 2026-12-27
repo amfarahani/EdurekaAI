@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 
+import app.api.main as api_main
 from app.api.main import app, documents
 
 
@@ -96,4 +97,43 @@ def test_create_chunks_for_text_document() -> None:
     assert chunked.json()["overlap"] == 150
     assert chunked.json()["chunk_count"] == 2
     assert len(chunked.json()["chunks"][0]["text"]) == 1000
+
+
+def test_index_list_and_delete_with_fake_store(monkeypatch) -> None:
+    class FakeStore:
+        def __init__(self) -> None:
+            self.records: dict[str, int] = {}
+
+        def index(self, document_id: str, filename: str, chunks: list[dict[str, object]]) -> int:
+            self.records[document_id] = len(chunks)
+            return len(chunks)
+
+        def documents(self) -> list[dict[str, object]]:
+            return [
+                {"document_id": document_id, "filename": "fake.txt", "chunk_count": count}
+                for document_id, count in self.records.items()
+            ]
+
+        def delete_document(self, document_id: str) -> int:
+            return self.records.pop(document_id, 0)
+
+    fake_store = FakeStore()
+    monkeypatch.setattr(api_main, "_vector_store", lambda *args, **kwargs: fake_store)
+    documents.clear()
+    upload = client.post(
+        "/documents/upload",
+        files={"file": ("fake.txt", b"A deterministic test document.", "text/plain")},
+    )
+    document_id = upload.json()["document_id"]
+
+    indexed = client.post("/documents/index", json={"document_id": document_id})
+    listed = client.get("/vectors/documents")
+    deleted = client.delete(f"/vectors/documents/{document_id}")
+
+    assert indexed.status_code == 200
+    assert indexed.json()["status"] == "indexed"
+    assert listed.status_code == 200
+    assert listed.json()["documents"]
+    assert deleted.status_code == 200
+    assert deleted.json()["chunk_count"] == 1
 
