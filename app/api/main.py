@@ -3,6 +3,7 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 from typing import Literal
+from starlette.requests import Request
 
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -14,6 +15,7 @@ from app.agent import AgentTools, build_agent_graph
 from app.chunking import CHUNK_OVERLAP, CHUNK_SIZE, create_chunks
 from app.ingestion import csv_text, delimited_text, excel_sheets, excel_text, pdf_text
 from app.rag import OpenAIChatProvider, build_prompt
+from app.safety import safety_message, validate_grounded_answer, with_retries
 from app.vector_store import OpenAIEmbeddingProvider, VectorStore
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -27,6 +29,14 @@ app = FastAPI(
 )
 
 documents: dict[str, dict[str, object]] = {}
+
+
+@app.middleware("http")
+async def request_context(request: Request, call_next):
+    request_id = str(uuid.uuid4())
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    return response
 
 
 class QueryRequest(BaseModel):
@@ -84,7 +94,12 @@ class AgentRequest(BaseModel):
 async def validation_exception_handler(_, exc: RequestValidationError) -> JSONResponse:
     return JSONResponse(
         status_code=422,
-        content={"status": "error", "code": "validation_error", "detail": exc.errors()},
+        content={
+            "status": "error",
+            "code": "validation_error",
+            "message": "One or more request fields are invalid.",
+            "detail": exc.errors(),
+        },
     )
 
 
@@ -352,6 +367,9 @@ def search_retrieval(request: RetrievalRequest) -> dict[str, object]:
 
 @app.post("/rag/query")
 def rag_query(request: RAGRequest) -> dict[str, object]:
+    safety_issue = safety_message(request.question)
+    if safety_issue:
+        raise HTTPException(status_code=400, detail=safety_issue)
     if not settings.llm_api_key:
         raise HTTPException(status_code=503, detail="LLM_API_KEY is required for RAG generation.")
 
@@ -372,8 +390,12 @@ def rag_query(request: RAGRequest) -> dict[str, object]:
     system_prompt, user_prompt = build_prompt(request.question, results)
     try:
         provider = OpenAIChatProvider(settings.llm_api_key, settings.llm_model)
-        answer = provider.answer(system_prompt, user_prompt)
-    except ValueError as exc:
+        answer = with_retries(
+            lambda: provider.answer(system_prompt, user_prompt),
+            retries=2,
+            timeout_seconds=30,
+        )
+    except Exception as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     sources = []
@@ -396,11 +418,16 @@ def rag_query(request: RAGRequest) -> dict[str, object]:
         "answer": answer,
         "model": settings.llm_model,
         "sources": sources,
+        "grounding": validate_grounded_answer(answer, len(sources)),
     }
 
 
 @app.post("/agent/query")
 def agent_query(request: AgentRequest) -> dict[str, object]:
+    safety_issue = safety_message(request.question)
+    if safety_issue:
+        raise HTTPException(status_code=400, detail=safety_issue)
+
     class ApiAgentTools(AgentTools):
         def retrieve(self, question: str, document_id: str | None) -> list[dict[str, object]]:
             retrieval_request = RetrievalRequest(

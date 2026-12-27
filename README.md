@@ -79,6 +79,12 @@ Task 6 retrieval and Task 7 RAG, and returns the plan, answer, sources, validati
 
 Tests use fake agent tools; live execution requires configured retrieval and chat API access.
 
+## Task 9: reliability and safety
+
+The API includes request IDs, structured validation errors, prompt-injection/unsafe-request checks,
+grounding/citation validation, and bounded chat-provider retries (2) with a 30-second timeout.
+Provider failures and insufficient evidence are returned without presenting fallback text as a grounded answer.
+
 ## Prerequisites
 
 - Python 3.11 or newer.

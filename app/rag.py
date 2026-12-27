@@ -11,7 +11,7 @@ class OpenAIChatProvider:
     def __init__(self, api_key: str, model: str) -> None:
         if not api_key:
             raise ValueError("LLM_API_KEY is required for RAG generation.")
-        self.client = OpenAI(api_key=api_key)
+        self.client = OpenAI(api_key=api_key, timeout=30)
         self.model = model
 
     def answer(self, system_prompt: str, user_prompt: str) -> str:
