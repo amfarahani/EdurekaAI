@@ -11,6 +11,17 @@ The initial foundation includes:
 - Pydantic-based environment configuration.
 - A minimal pytest API test suite.
 
+## Task 2: user interaction layer
+
+The initial interaction flow includes:
+
+- Streamlit upload and question controls.
+- FastAPI upload and query endpoints.
+- Validation for supported formats, 10 MB uploads, and 200-character questions.
+- Structured placeholder responses until document ingestion and RAG are implemented.
+
+Supported uploads: PDF, TXT, CSV, XLS, and XLSX.
+
 ## Prerequisites
 
 - Python 3.11 or newer.

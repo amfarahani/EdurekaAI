@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from app.api.main import app
+from app.api.main import app, documents
 
 
 client = TestClient(app)
@@ -18,4 +18,48 @@ def test_health() -> None:
 
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+
+
+def test_upload_and_placeholder_query() -> None:
+    documents.clear()
+    upload = client.post(
+        "/documents/upload",
+        files={"file": ("notes.txt", b"Enterprise policy notes.", "text/plain")},
+    )
+
+    assert upload.status_code == 200
+    payload = upload.json()
+    assert payload["status"] == "uploaded"
+    assert payload["format"] == "txt"
+
+    query = client.post(
+        "/query",
+        json={"document_id": payload["document_id"], "question": "What are the policy notes?"},
+    )
+
+    assert query.status_code == 200
+    assert query.json()["status"] == "placeholder"
+    assert query.json()["sources"][0]["filename"] == "notes.txt"
+
+
+def test_upload_rejects_unsupported_format() -> None:
+    response = client.post(
+        "/documents/upload",
+        files={"file": ("notes.docx", b"fake", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+    )
+
+    assert response.status_code == 415
+
+
+def test_query_rejects_empty_question() -> None:
+    response = client.post("/query", json={"document_id": "missing", "question": ""})
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+
+
+def test_query_rejects_unknown_document() -> None:
+    response = client.post("/query", json={"document_id": "missing", "question": "What is this?"})
+
+    assert response.status_code == 404
 

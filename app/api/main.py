@@ -1,12 +1,76 @@
-from fastapi import FastAPI
+import uuid
+import zipfile
+from io import BytesIO
+from pathlib import Path
+from typing import Literal
 
-from app.config import settings
+from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from app.config import PROJECT_ROOT, settings
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+SUPPORTED_FORMATS = {"pdf", "txt", "csv", "xls", "xlsx"}
+UPLOAD_DIR = PROJECT_ROOT / "data" / "uploads"
 
 app = FastAPI(
     title="Edureka AI",
     description="Enterprise document knowledge and decision support API",
     version="0.1.0",
 )
+
+documents: dict[str, dict[str, object]] = {}
+
+
+class QueryRequest(BaseModel):
+    document_id: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=200)
+
+
+class QueryResponse(BaseModel):
+    status: Literal["placeholder"]
+    request_id: str
+    document_id: str
+    answer: str
+    sources: list[dict[str, str]]
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(_, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={"status": "error", "code": "validation_error", "detail": exc.errors()},
+    )
+
+
+def _extension(filename: str) -> str:
+    return Path(filename).suffix.lower().lstrip(".")
+
+
+def _validate_signature(extension: str, content: bytes) -> bool:
+    if extension == "pdf":
+        return content.startswith(b"%PDF-")
+    if extension == "xls":
+        return content.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
+    if extension == "xlsx":
+        try:
+            with zipfile.ZipFile(BytesIO(content)) as archive:
+                return "xl/workbook.xml" in archive.namelist()
+        except zipfile.BadZipFile:
+            return False
+    if extension in {"txt", "csv"}:
+        try:
+            content.decode("utf-8")
+            return True
+        except UnicodeDecodeError:
+            try:
+                content.decode("cp1252")
+                return True
+            except UnicodeDecodeError:
+                return False
+    return False
 
 
 @app.get("/")
@@ -17,4 +81,65 @@ def root() -> dict[str, str]:
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "llm_model": settings.llm_model}
+
+
+@app.post("/documents/upload")
+async def upload_document(file: UploadFile) -> dict[str, object]:
+    if not file.filename:
+        raise HTTPException(status_code=422, detail="A filename is required.")
+
+    extension = _extension(file.filename)
+    if extension not in SUPPORTED_FORMATS:
+        raise HTTPException(
+            status_code=415,
+            detail=f"Unsupported file format. Supported formats: {', '.join(sorted(SUPPORTED_FORMATS))}.",
+        )
+
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File exceeds the 10 MB upload limit.")
+    if not content:
+        raise HTTPException(status_code=422, detail="The uploaded file is empty.")
+    if not _validate_signature(extension, content):
+        raise HTTPException(status_code=422, detail="File content does not match the declared format.")
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    document_id = str(uuid.uuid4())
+    stored_path = UPLOAD_DIR / f"{document_id}.{extension}"
+    stored_path.write_bytes(content)
+    documents[document_id] = {
+        "filename": file.filename,
+        "format": extension,
+        "size": len(content),
+        "path": stored_path,
+    }
+    await file.close()
+
+    return {
+        "status": "uploaded",
+        "document_id": document_id,
+        "filename": file.filename,
+        "format": extension,
+        "size_bytes": len(content),
+    }
+
+
+@app.post("/query", response_model=QueryResponse)
+def query_document(request: QueryRequest) -> QueryResponse:
+    document = documents.get(request.document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    request_id = str(uuid.uuid4())
+    filename = str(document["filename"])
+    return QueryResponse(
+        status="placeholder",
+        request_id=request_id,
+        document_id=request.document_id,
+        answer=(
+            "Placeholder response: document ingestion and retrieval are not implemented yet. "
+            "The approved interaction flow is working."
+        ),
+        sources=[{"document_id": request.document_id, "filename": filename, "status": "not_ingested"}],
+    )
 
