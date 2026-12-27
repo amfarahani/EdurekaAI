@@ -181,6 +181,34 @@ if document_id:
             except (httpx.HTTPError, ValueError):
                 st.error("Could not connect to the API.")
 
+    agent_question = st.text_input("Run agent workflow")
+    if st.button("Run agent") and agent_question.strip():
+        with st.spinner("Planning, retrieving, generating, and validating..."):
+            try:
+                response = httpx.post(
+                    f"{API_URL}/agent/query",
+                    json={
+                        "question": agent_question,
+                        "document_id": document_id,
+                        "collection": "enterprise_files",
+                    },
+                    timeout=120,
+                )
+                if response.status_code >= 400:
+                    st.error(response.json().get("detail", "Agent query failed."))
+                else:
+                    result = response.json()
+                    st.subheader("Agent answer")
+                    st.write(result["answer"])
+                    st.subheader("Plan")
+                    st.json(result["plan"])
+                    st.subheader("Validation")
+                    st.json(result["validation"])
+                    st.subheader("Trace")
+                    st.json(result["trace"])
+            except (httpx.HTTPError, ValueError):
+                st.error("Could not connect to the API.")
+
     question = st.text_input("Ask a question", max_chars=200)
     if st.button("Submit question"):
         if not question.strip():

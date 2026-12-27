@@ -212,3 +212,28 @@ def test_rag_query_with_fake_store(monkeypatch) -> None:
     assert "[Source 1]" in response.json()["answer"]
     assert response.json()["sources"][0]["filename"] == "policy.txt"
 
+
+def test_agent_graph_with_fake_tools() -> None:
+    from app.agent import AgentTools, build_agent_graph
+
+    class FakeTools(AgentTools):
+        def retrieve(self, question: str, document_id: str | None) -> list[dict[str, object]]:
+            return [{"id": "doc:0", "text": "Annual review policy.", "metadata": {}}]
+
+        def generate(self, question: str, results: list[dict[str, object]]) -> dict[str, object]:
+            return {
+                "answer": "Annual review policy [Source 1].",
+                "sources": [{"document_id": "doc", "filename": "policy.txt"}],
+            }
+
+    graph = build_agent_graph(FakeTools())
+    state = graph.invoke({"question": "What is the policy?", "trace": []})
+
+    assert state["validation"]["valid"] is True
+    assert [item["node"] for item in state["trace"]] == [
+        "plan",
+        "retrieve",
+        "generate",
+        "validate",
+    ]
+

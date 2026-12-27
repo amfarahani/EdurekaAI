@@ -72,6 +72,13 @@ The prompt requires evidence citations and an explicit insufficient-evidence res
 
 Live RAG generation requires `LLM_API_KEY`. Tests use fake retrieval and chat providers.
 
+## Task 8: agent-based reasoning
+
+`POST /agent/query` runs an explicit LangGraph plan/retrieve/generate/validate workflow. The graph reuses
+Task 6 retrieval and Task 7 RAG, and returns the plan, answer, sources, validation, and node trace.
+
+Tests use fake agent tools; live execution requires configured retrieval and chat API access.
+
 ## Prerequisites
 
 - Python 3.11 or newer.

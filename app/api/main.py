@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.config import PROJECT_ROOT, settings
+from app.agent import AgentTools, build_agent_graph
 from app.chunking import CHUNK_OVERLAP, CHUNK_SIZE, create_chunks
 from app.ingestion import csv_text, delimited_text, excel_sheets, excel_text, pdf_text
 from app.rag import OpenAIChatProvider, build_prompt
@@ -69,6 +70,12 @@ class RetrievalRequest(BaseModel):
 class RAGRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
     top_k: int = Field(default=3, ge=1, le=20)
+    document_id: str | None = None
+    collection: str = "enterprise_files"
+
+
+class AgentRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
     document_id: str | None = None
     collection: str = "enterprise_files"
 
@@ -389,6 +396,49 @@ def rag_query(request: RAGRequest) -> dict[str, object]:
         "answer": answer,
         "model": settings.llm_model,
         "sources": sources,
+    }
+
+
+@app.post("/agent/query")
+def agent_query(request: AgentRequest) -> dict[str, object]:
+    class ApiAgentTools(AgentTools):
+        def retrieve(self, question: str, document_id: str | None) -> list[dict[str, object]]:
+            retrieval_request = RetrievalRequest(
+                query=question,
+                top_k=3,
+                document_id=document_id,
+                collection=request.collection,
+            )
+            return search_retrieval(retrieval_request)["results"]
+
+        def generate(self, question: str, results: list[dict[str, object]]) -> dict[str, object]:
+            rag_request = RAGRequest(
+                question=question,
+                top_k=3,
+                document_id=request.document_id,
+                collection=request.collection,
+            )
+            return rag_query(rag_request)
+
+    graph = build_agent_graph(ApiAgentTools())
+    try:
+        state = graph.invoke(
+            {
+                "question": request.question,
+                "document_id": request.document_id,
+                "trace": [],
+            }
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Agent execution failed: {exc}") from exc
+
+    return {
+        "status": "completed",
+        "answer": state.get("answer", ""),
+        "plan": state.get("plan", {}),
+        "sources": state.get("sources", []),
+        "validation": state.get("validation", {}),
+        "trace": state.get("trace", []),
     }
 
 @app.post("/query", response_model=QueryResponse)
