@@ -6,7 +6,7 @@ import streamlit as st
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000").rstrip("/")
 
-st.set_page_title("Edureka AI")
+st.set_page_config(page_title="Edureka AI", page_icon=":books:")
 st.title("Enterprise Document Assistant")
 st.caption("Task 2: document upload and question interaction")
 
@@ -38,12 +38,39 @@ if uploaded_file is not None:
                 else:
                     document_id = response.json()["document_id"]
                     st.session_state["document_id"] = document_id
+                    st.session_state["sheets"] = response.json().get("sheets", [])
                     st.success(f"Uploaded {uploaded_file.name}")
             except (httpx.HTTPError, ValueError):
                 st.error("Could not connect to the API.")
 
 if document_id:
     st.caption(f"Document ID: {document_id}")
+    sheets = st.session_state.get("sheets", [])
+    selected_sheet = None
+    if sheets:
+        selected_sheet = st.selectbox("Select Excel sheet", sheets)
+
+    if st.button("Extract text"):
+        with st.spinner("Extracting document text..."):
+            try:
+                payload = {"document_id": document_id}
+                if selected_sheet:
+                    payload["sheet"] = selected_sheet
+                response = httpx.post(
+                    f"{API_URL}/documents/extract",
+                    json=payload,
+                    timeout=30,
+                )
+                if response.status_code >= 400:
+                    st.error(response.json().get("detail", "Extraction failed."))
+                else:
+                    result = response.json()
+                    st.subheader("Extracted text")
+                    st.text_area("Normalized text", result["text"], height=240)
+                    st.json(result["metadata"])
+            except (httpx.HTTPError, ValueError):
+                st.error("Could not connect to the API.")
+
     question = st.text_input("Ask a question", max_chars=200)
     if st.button("Submit question"):
         if not question.strip():

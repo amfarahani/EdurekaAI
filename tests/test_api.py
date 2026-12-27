@@ -63,3 +63,18 @@ def test_query_rejects_unknown_document() -> None:
 
     assert response.status_code == 404
 
+
+def test_txt_extraction() -> None:
+    documents.clear()
+    upload = client.post(
+        "/documents/upload",
+        files={"file": ("policy.txt", b"First line.\n\nSecond   line.", "text/plain")},
+    )
+    document_id = upload.json()["document_id"]
+
+    extracted = client.post("/documents/extract", json={"document_id": document_id})
+
+    assert extracted.status_code == 200
+    assert extracted.json()["status"] == "extracted"
+    assert extracted.json()["text"] == "First line.\nSecond line."
+

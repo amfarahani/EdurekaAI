@@ -22,6 +22,20 @@ The initial interaction flow includes:
 
 Supported uploads: PDF, TXT, CSV, XLS, and XLSX.
 
+## Task 3: document ingestion
+
+The ingestion foundation includes:
+
+- PDF text extraction with PyMuPDF.
+- TXT and CSV text extraction with UTF-8/cp1252 decoding.
+- XLS and XLSX sheet discovery and selected-sheet extraction.
+- Normalized text and format-specific source metadata.
+- Detection of image-only/scanned PDFs, which return an unsupported-OCR response.
+- No chunking or embedding; these remain later tasks.
+
+For Excel documents, upload the workbook, obtain the available sheet names from the upload response or
+`GET /documents/{document_id}/sheets`, and extract with `POST /documents/extract` using `sheet`.
+
 ## Prerequisites
 
 - Python 3.11 or newer.
