@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.config import PROJECT_ROOT, settings
+from app.chunking import CHUNK_OVERLAP, CHUNK_SIZE, create_chunks
 from app.ingestion import csv_text, delimited_text, excel_sheets, excel_text, pdf_text
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -39,6 +40,11 @@ class QueryResponse(BaseModel):
 
 
 class ExtractRequest(BaseModel):
+    document_id: str = Field(min_length=1)
+    sheet: str | None = None
+
+
+class ChunkRequest(BaseModel):
     document_id: str = Field(min_length=1)
     sheet: str | None = None
 
@@ -183,6 +189,67 @@ def extract_document(request: ExtractRequest) -> dict[str, object]:
         "format": extension,
         "text": text,
         "metadata": metadata,
+    }
+
+
+@app.post("/documents/chunk")
+def chunk_document(request: ChunkRequest) -> dict[str, object]:
+    document = documents.get(request.document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    path = Path(str(document["path"]))
+    extension = str(document["format"])
+    if extension == "pdf":
+        text, source_metadata, likely_scanned = pdf_text(path)
+        if likely_scanned:
+            raise HTTPException(
+                status_code=422,
+                detail="This PDF appears to be scanned/image-only and OCR is not enabled.",
+            )
+    elif extension == "csv":
+        text, source_metadata = csv_text(path)
+    elif extension == "txt":
+        text = delimited_text(path.read_bytes())
+        source_metadata = [{"characters": len(text)}]
+    elif extension in {"xls", "xlsx"}:
+        if not request.sheet:
+            raise HTTPException(status_code=422, detail="A sheet name is required for Excel documents.")
+        sheets = excel_sheets(path)
+        if request.sheet not in sheets:
+            raise HTTPException(status_code=422, detail="Sheet name is not present in the workbook.")
+        text, source_metadata = excel_text(path, request.sheet)
+    else:
+        raise HTTPException(status_code=415, detail="Unsupported document format.")
+
+    if not text:
+        raise HTTPException(status_code=422, detail="No extractable text was found.")
+
+    chunks = create_chunks(text)
+    enriched_chunks = []
+    for chunk in chunks:
+        enriched_chunks.append(
+            {
+                **chunk,
+                "document_id": request.document_id,
+                "filename": document["filename"],
+                "format": extension,
+                "sheet": request.sheet,
+                "source_metadata": source_metadata,
+            }
+        )
+
+    lengths = [len(str(chunk["text"])) for chunk in enriched_chunks]
+    return {
+        "status": "chunked",
+        "document_id": request.document_id,
+        "chunk_size": CHUNK_SIZE,
+        "overlap": CHUNK_OVERLAP,
+        "chunk_count": len(enriched_chunks),
+        "character_count": len(text),
+        "min_chunk_characters": min(lengths, default=0),
+        "max_chunk_characters": max(lengths, default=0),
+        "chunks": enriched_chunks,
     }
 
 @app.post("/query", response_model=QueryResponse)

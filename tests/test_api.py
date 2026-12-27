@@ -78,3 +78,22 @@ def test_txt_extraction() -> None:
     assert extracted.json()["status"] == "extracted"
     assert extracted.json()["text"] == "First line.\nSecond line."
 
+
+def test_create_chunks_for_text_document() -> None:
+    documents.clear()
+    text = "x" * 1200
+    upload = client.post(
+        "/documents/upload",
+        files={"file": ("long.txt", text.encode(), "text/plain")},
+    )
+    document_id = upload.json()["document_id"]
+
+    chunked = client.post("/documents/chunk", json={"document_id": document_id})
+
+    assert chunked.status_code == 200
+    assert chunked.json()["status"] == "chunked"
+    assert chunked.json()["chunk_size"] == 1000
+    assert chunked.json()["overlap"] == 150
+    assert chunked.json()["chunk_count"] == 2
+    assert len(chunked.json()["chunks"][0]["text"]) == 1000
+

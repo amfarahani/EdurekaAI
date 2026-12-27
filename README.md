@@ -36,6 +36,14 @@ The ingestion foundation includes:
 For Excel documents, upload the workbook, obtain the available sheet names from the upload response or
 `GET /documents/{document_id}/sheets`, and extract with `POST /documents/extract` using `sheet`.
 
+## Task 4: semantic-search preparation
+
+Extracted text can be converted to retrieval-ready chunks with `POST /documents/chunk`.
+The initial configuration uses 1,000-character chunks with 150-character overlap. Chunk responses include
+character offsets, document/sheet metadata, source metadata, and chunk statistics.
+
+Excel documents require a sheet name. The Streamlit UI also provides a chunk preview and statistics.
+
 ## Prerequisites
 
 - Python 3.11 or newer.

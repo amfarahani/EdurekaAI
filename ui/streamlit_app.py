@@ -71,6 +71,38 @@ if document_id:
             except (httpx.HTTPError, ValueError):
                 st.error("Could not connect to the API.")
 
+    if st.button("Create retrieval chunks"):
+        with st.spinner("Creating chunks..."):
+            try:
+                payload = {"document_id": document_id}
+                if selected_sheet:
+                    payload["sheet"] = selected_sheet
+                response = httpx.post(
+                    f"{API_URL}/documents/chunk",
+                    json=payload,
+                    timeout=30,
+                )
+                if response.status_code >= 400:
+                    st.error(response.json().get("detail", "Chunking failed."))
+                else:
+                    result = response.json()
+                    st.subheader("Chunk statistics")
+                    st.write(
+                        f"{result['chunk_count']} chunks; "
+                        f"{result['character_count']} characters; "
+                        f"{result['chunk_size']} characters/chunk; "
+                        f"{result['overlap']} characters overlap."
+                    )
+                    for chunk in result["chunks"][:3]:
+                        st.text_area(
+                            f"Chunk {chunk['index']}",
+                            chunk["text"],
+                            height=160,
+                            key=f"chunk-{chunk['index']}",
+                        )
+            except (httpx.HTTPError, ValueError):
+                st.error("Could not connect to the API.")
+
     question = st.text_input("Ask a question", max_chars=200)
     if st.button("Submit question"):
         if not question.strip():
