@@ -156,6 +156,31 @@ if document_id:
             except (httpx.HTTPError, ValueError):
                 st.error("Could not connect to the API.")
 
+    rag_question = st.text_input("Ask a grounded RAG question")
+    if st.button("Generate grounded answer") and rag_question.strip():
+        with st.spinner("Retrieving evidence and generating answer..."):
+            try:
+                response = httpx.post(
+                    f"{API_URL}/rag/query",
+                    json={
+                        "question": rag_question,
+                        "top_k": 3,
+                        "document_id": document_id,
+                        "collection": "enterprise_files",
+                    },
+                    timeout=90,
+                )
+                if response.status_code >= 400:
+                    st.error(response.json().get("detail", "RAG query failed."))
+                else:
+                    result = response.json()
+                    st.subheader("Grounded answer")
+                    st.write(result["answer"])
+                    st.caption(f"Model: {result['model']}")
+                    st.json(result["sources"])
+            except (httpx.HTTPError, ValueError):
+                st.error("Could not connect to the API.")
+
     question = st.text_input("Ask a question", max_chars=200)
     if st.button("Submit question"):
         if not question.strip():

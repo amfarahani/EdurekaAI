@@ -169,3 +169,46 @@ def test_retrieval_endpoint_with_fake_store(monkeypatch) -> None:
     assert response.json()["top_k"] == 3
     assert response.json()["results"][0]["rank"] == 1
 
+
+def test_rag_query_with_fake_store(monkeypatch) -> None:
+    monkeypatch.setattr(api_main.settings, "llm_api_key", "test-key")
+
+    class FakeStore:
+        def search(self, *args, **kwargs) -> list[dict[str, object]]:
+            return [
+                {
+                    "id": "doc:0",
+                    "rank": 1,
+                    "text": "The policy review occurs annually.",
+                    "distance": 0.1,
+                    "similarity": 0.9,
+                    "metadata": {
+                        "document_id": "doc",
+                        "filename": "policy.txt",
+                        "chunk_index": 0,
+                        "start": 0,
+                        "end": 35,
+                        "sheet": "",
+                    },
+                }
+            ]
+
+    class FakeChat:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def answer(self, system_prompt: str, user_prompt: str) -> str:
+            return "The policy review occurs annually [Source 1]."
+
+    monkeypatch.setattr(api_main, "_vector_store", lambda *args, **kwargs: FakeStore())
+    monkeypatch.setattr(api_main, "OpenAIChatProvider", FakeChat)
+
+    response = client.post(
+        "/rag/query",
+        json={"question": "When does policy review occur?", "top_k": 3},
+    )
+
+    assert response.status_code == 200
+    assert "[Source 1]" in response.json()["answer"]
+    assert response.json()["sources"][0]["filename"] == "policy.txt"
+

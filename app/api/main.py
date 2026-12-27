@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from app.config import PROJECT_ROOT, settings
 from app.chunking import CHUNK_OVERLAP, CHUNK_SIZE, create_chunks
 from app.ingestion import csv_text, delimited_text, excel_sheets, excel_text, pdf_text
+from app.rag import OpenAIChatProvider, build_prompt
 from app.vector_store import OpenAIEmbeddingProvider, VectorStore
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -62,6 +63,13 @@ class RetrievalRequest(BaseModel):
     document_id: str | None = None
     format: str | None = None
     sheet: str | None = None
+    collection: str = "enterprise_files"
+
+
+class RAGRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    top_k: int = Field(default=3, ge=1, le=20)
+    document_id: str | None = None
     collection: str = "enterprise_files"
 
 
@@ -332,6 +340,55 @@ def search_retrieval(request: RetrievalRequest) -> dict[str, object]:
         "collection": request.collection,
         "top_k": request.top_k,
         "results": results,
+    }
+
+
+@app.post("/rag/query")
+def rag_query(request: RAGRequest) -> dict[str, object]:
+    if not settings.llm_api_key:
+        raise HTTPException(status_code=503, detail="LLM_API_KEY is required for RAG generation.")
+
+    store = _vector_store(request.collection, require_embeddings=True)
+    results = store.search(
+        request.question,
+        top_k=request.top_k,
+        document_id=request.document_id,
+    )
+    if not results:
+        return {
+            "status": "insufficient_evidence",
+            "answer": "Insufficient evidence in the retrieved documents.",
+            "model": settings.llm_model,
+            "sources": [],
+        }
+
+    system_prompt, user_prompt = build_prompt(request.question, results)
+    try:
+        provider = OpenAIChatProvider(settings.llm_api_key, settings.llm_model)
+        answer = provider.answer(system_prompt, user_prompt)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    sources = []
+    for result in results:
+        metadata = result["metadata"]
+        sources.append(
+            {
+                "source": f"Source {result['rank']}",
+                "document_id": metadata.get("document_id", ""),
+                "filename": metadata.get("filename", ""),
+                "chunk_index": metadata.get("chunk_index"),
+                "start": metadata.get("start"),
+                "end": metadata.get("end"),
+                "sheet": metadata.get("sheet", ""),
+                "similarity": result["similarity"],
+            }
+        )
+    return {
+        "status": "generated",
+        "answer": answer,
+        "model": settings.llm_model,
+        "sources": sources,
     }
 
 @app.post("/query", response_model=QueryResponse)

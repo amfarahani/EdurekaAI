@@ -64,6 +64,14 @@ Optional filters include document ID, format, and sheet.
 
 Live search requires `LLM_API_KEY`; tests use a fake vector store and do not require credentials.
 
+## Task 7: retrieval-augmented generation
+
+`POST /rag/query` retrieves evidence, assembles a grounded prompt, and generates an answer with the
+configured OpenAI chat model (`gpt-4o-mini` by default). Responses include citations/source metadata.
+The prompt requires evidence citations and an explicit insufficient-evidence response.
+
+Live RAG generation requires `LLM_API_KEY`. Tests use fake retrieval and chat providers.
+
 ## Prerequisites
 
 - Python 3.11 or newer.
