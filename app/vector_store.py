@@ -93,3 +93,42 @@ class VectorStore:
         if count:
             self.collection.delete(ids=existing["ids"])
         return count
+
+    def search(
+        self,
+        query: str,
+        top_k: int = 3,
+        document_id: str | None = None,
+        where: dict[str, object] | None = None,
+    ) -> list[dict[str, object]]:
+        if self.embedding_provider is None:
+            raise ValueError("An embedding provider is required for search.")
+        query_embedding = self.embedding_provider.embed([query])[0]
+
+        filters = dict(where or {})
+        if document_id:
+            filters["document_id"] = document_id
+
+        result = self.collection.query(
+            query_embeddings=[query_embedding],
+            n_results=top_k,
+            where=filters or None,
+            include=["documents", "metadatas", "distances"],
+        )
+
+        ranked: list[dict[str, object]] = []
+        ids = result["ids"][0]
+        for position, chunk_id in enumerate(ids):
+            metadata = (result["metadatas"][0][position] or {})
+            distance = result["distances"][0][position]
+            ranked.append(
+                {
+                    "id": chunk_id,
+                    "rank": position + 1,
+                    "text": result["documents"][0][position],
+                    "distance": distance,
+                    "similarity": 1 - float(distance),
+                    "metadata": metadata,
+                }
+            )
+        return ranked

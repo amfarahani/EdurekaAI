@@ -56,6 +56,14 @@ The Task 5 vector store uses persistent Chroma storage at `data/vector_store/` a
 Set `LLM_API_KEY` locally for live indexing. Tests use a fake vector store and do not require credentials.
 The default collection is `enterprise_files`.
 
+## Task 6: intelligent document retrieval
+
+`POST /retrieval/search` embeds a query and searches the `enterprise_files` Chroma collection. The default
+retrieval count is 3 ranked chunks. Results include text, rank, distance/similarity, and source metadata.
+Optional filters include document ID, format, and sheet.
+
+Live search requires `LLM_API_KEY`; tests use a fake vector store and do not require credentials.
+
 ## Prerequisites
 
 - Python 3.11 or newer.

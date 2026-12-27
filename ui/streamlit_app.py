@@ -127,6 +127,35 @@ if document_id:
             except (httpx.HTTPError, ValueError):
                 st.error("Could not connect to the API.")
 
+    retrieval_query = st.text_input("Search retrieved document chunks")
+    if st.button("Search") and retrieval_query.strip():
+        with st.spinner("Searching vector store..."):
+            try:
+                response = httpx.post(
+                    f"{API_URL}/retrieval/search",
+                    json={
+                        "query": retrieval_query,
+                        "top_k": 3,
+                        "document_id": document_id,
+                        "collection": "enterprise_files",
+                    },
+                    timeout=60,
+                )
+                if response.status_code >= 400:
+                    st.error(response.json().get("detail", "Search failed."))
+                else:
+                    results = response.json()["results"]
+                    st.subheader("Ranked retrieval results")
+                    for result in results:
+                        st.markdown(
+                            f"**Rank {result['rank']}** — "
+                            f"similarity: {float(result['similarity']):.4f}"
+                        )
+                        st.write(result["text"])
+                        st.json(result["metadata"])
+            except (httpx.HTTPError, ValueError):
+                st.error("Could not connect to the API.")
+
     question = st.text_input("Ask a question", max_chars=200)
     if st.button("Submit question"):
         if not question.strip():

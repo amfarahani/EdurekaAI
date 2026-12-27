@@ -137,3 +137,35 @@ def test_index_list_and_delete_with_fake_store(monkeypatch) -> None:
     assert deleted.status_code == 200
     assert deleted.json()["chunk_count"] == 1
 
+
+def test_retrieval_endpoint_with_fake_store(monkeypatch) -> None:
+    class FakeStore:
+        def search(
+            self,
+            query: str,
+            top_k: int = 3,
+            document_id: str | None = None,
+            where: dict[str, object] | None = None,
+        ) -> list[dict[str, object]]:
+            return [
+                {
+                    "id": "doc:0",
+                    "rank": 1,
+                    "text": "Retrieved text",
+                    "distance": 0.1,
+                    "similarity": 0.9,
+                    "metadata": {"document_id": document_id or "doc", "filename": "fake.txt"},
+                }
+            ]
+
+    monkeypatch.setattr(api_main, "_vector_store", lambda *args, **kwargs: FakeStore())
+    response = client.post(
+        "/retrieval/search",
+        json={"query": "policy", "top_k": 3, "document_id": "doc"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "retrieved"
+    assert response.json()["top_k"] == 3
+    assert response.json()["results"][0]["rank"] == 1
+

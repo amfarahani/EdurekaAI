@@ -56,6 +56,15 @@ class IndexRequest(BaseModel):
     collection: str = "enterprise_files"
 
 
+class RetrievalRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    top_k: int = Field(default=3, ge=1, le=20)
+    document_id: str | None = None
+    format: str | None = None
+    sheet: str | None = None
+    collection: str = "enterprise_files"
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(_, exc: RequestValidationError) -> JSONResponse:
     return JSONResponse(
@@ -301,6 +310,29 @@ def delete_indexed_document(document_id: str, collection: str = "enterprise_file
     store = _vector_store(collection)
     deleted = store.delete_document(document_id)
     return {"status": "deleted", "document_id": document_id, "collection": collection, "chunk_count": deleted}
+
+
+@app.post("/retrieval/search")
+def search_retrieval(request: RetrievalRequest) -> dict[str, object]:
+    store = _vector_store(request.collection, require_embeddings=True)
+    filters: dict[str, object] = {}
+    if request.format:
+        filters["format"] = request.format
+    if request.sheet:
+        filters["sheet"] = request.sheet
+    results = store.search(
+        request.query,
+        top_k=request.top_k,
+        document_id=request.document_id,
+        where=filters,
+    )
+    return {
+        "status": "retrieved",
+        "query": request.query,
+        "collection": request.collection,
+        "top_k": request.top_k,
+        "results": results,
+    }
 
 @app.post("/query", response_model=QueryResponse)
 def query_document(request: QueryRequest) -> QueryResponse:
