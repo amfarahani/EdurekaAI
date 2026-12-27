@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.config import PROJECT_ROOT, settings
+from app.ingestion import csv_text, delimited_text, excel_sheets, excel_text, pdf_text
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 SUPPORTED_FORMATS = {"pdf", "txt", "csv", "xls", "xlsx"}
@@ -35,6 +36,11 @@ class QueryResponse(BaseModel):
     document_id: str
     answer: str
     sources: list[dict[str, str]]
+
+
+class ExtractRequest(BaseModel):
+    document_id: str = Field(min_length=1)
+    sheet: str | None = None
 
 
 @app.exception_handler(RequestValidationError)
@@ -115,14 +121,69 @@ async def upload_document(file: UploadFile) -> dict[str, object]:
     }
     await file.close()
 
-    return {
+    response: dict[str, object] = {
         "status": "uploaded",
         "document_id": document_id,
         "filename": file.filename,
         "format": extension,
         "size_bytes": len(content),
     }
+    if extension in {"xls", "xlsx"}:
+        response["sheets"] = excel_sheets(stored_path)
+    return response
 
+
+@app.get("/documents/{document_id}/sheets")
+def document_sheets(document_id: str) -> dict[str, object]:
+    document = documents.get(document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    if str(document["format"]) not in {"xls", "xlsx"}:
+        raise HTTPException(status_code=400, detail="Sheet selection is only available for Excel documents.")
+    return {"document_id": document_id, "sheets": excel_sheets(Path(str(document["path"])))}
+
+
+@app.post("/documents/extract")
+def extract_document(request: ExtractRequest) -> dict[str, object]:
+    document = documents.get(request.document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    path = Path(str(document["path"]))
+    extension = str(document["format"])
+    if extension == "pdf":
+        text, metadata, likely_scanned = pdf_text(path)
+        if likely_scanned:
+            raise HTTPException(
+                status_code=422,
+                detail="This PDF appears to be scanned/image-only and OCR is not enabled.",
+            )
+    elif extension in {"txt", "csv"}:
+        if extension == "csv":
+            text, metadata = csv_text(path)
+        else:
+            text = delimited_text(path.read_bytes())
+            metadata = [{"characters": len(text)}]
+    elif extension in {"xls", "xlsx"}:
+        if not request.sheet:
+            raise HTTPException(status_code=422, detail="A sheet name is required for Excel documents.")
+        sheets = excel_sheets(path)
+        if request.sheet not in sheets:
+            raise HTTPException(status_code=422, detail="Sheet name is not present in the workbook.")
+        text, metadata = excel_text(path, request.sheet)
+    else:
+        raise HTTPException(status_code=415, detail="Unsupported document format.")
+
+    if not text:
+        raise HTTPException(status_code=422, detail="No extractable text was found.")
+    return {
+        "status": "extracted",
+        "document_id": request.document_id,
+        "filename": document["filename"],
+        "format": extension,
+        "text": text,
+        "metadata": metadata,
+    }
 
 @app.post("/query", response_model=QueryResponse)
 def query_document(request: QueryRequest) -> QueryResponse:
