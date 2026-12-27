@@ -85,6 +85,14 @@ The API includes request IDs, structured validation errors, prompt-injection/uns
 grounding/citation validation, and bounded chat-provider retries (2) with a 30-second timeout.
 Provider failures and insufficient evidence are returned without presenting fallback text as a grounded answer.
 
+## Task 10: deployment and documentation
+
+- [Architecture and workflow](docs/architecture.md)
+- [Local Windows deployment guide](docs/TASK_10_DEPLOYMENT.md)
+- [Tasks 1–9 traceability](docs/TASK_1_9_TRACEABILITY.md)
+
+The documented deployment target is local Windows. Docker and cloud deployment are not included.
+
 ## Prerequisites
 
 - Python 3.11 or newer.
